@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Upload data · DGVCL LT SoP</title>
+<style>
+:root{--ink:#14213d;--ink2:#4a5672;--mute:#7c869c;--line:#dfe4ee;--bg:#f5f7fb;--brand:#1f3a5f;--bad:#c0392b;--good:#1e8e5a}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--brand);color:#fff;padding:16px 20px}
+header h1{margin:0;font-size:18px;font-weight:600}
+header a{color:#fff;opacity:.8;font-size:13px}
+main{max-width:640px;margin:0 auto;padding:18px 16px 40px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+label{display:block;font-size:13px;color:var(--ink2);margin:10px 0 4px}
+input[type=text],input[type=password],input[type=date]{width:100%;font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer;background:#fafbfd}
+.drop.ok{border-color:var(--good);background:#f0faf4}
+.drop b{display:block}
+.drop small{color:var(--mute)}
+.drop input{display:none}
+button.go{width:100%;font:inherit;font-weight:600;padding:12px;border:0;border-radius:9px;background:var(--brand);color:#fff;cursor:pointer;margin-top:6px}
+button.go:disabled{opacity:.5;cursor:default}
+.steps{list-style:none;padding:0;margin:0}
+.steps li{padding:6px 0 6px 28px;position:relative;color:var(--mute)}
+.steps li::before{content:"○";position:absolute;left:4px}
+.steps li.run{color:var(--ink)} .steps li.run::before{content:"◐";color:var(--brand)}
+.steps li.done{color:var(--ink)} .steps li.done::before{content:"✓";color:var(--good);font-weight:700}
+.steps li.err{color:var(--bad)} .steps li.err::before{content:"✕";font-weight:700}
+.steps li small{display:block;color:var(--mute)}
+details summary{cursor:pointer;font-weight:600}
+.note{font-size:12.5px;color:var(--mute)}
+.msg{padding:10px 12px;border-radius:8px;margin-top:10px;display:none}
+.msg.ok{display:block;background:#f0faf4;color:var(--good)} .msg.bad{display:block;background:#fdeceb;color:var(--bad)}
+</style>
+</head>
+<body>
+<header><h1>⬆ Upload today's data</h1><a href="./">← back to report</a></header>
+<main>
+  <div class="card">
+    <h2>1. Files</h2>
+    <div class="drop" id="dOut"><b>DGVCL_output.csv</b><small>from the 9:25 mail · tap to choose</small><input type="file" id="fOut" accept=".csv"></div>
+    <label></label>
+    <div class="drop" id="dMi"><b>MI.csv (optional)</b><small>from smo.dgvclinfra.in · shrunk to 2 columns before upload · skip to reuse the last one</small><input type="file" id="fMi" accept=".csv"></div>
+    <label for="date">Report "as on" date</label>
+    <input type="date" id="date">
+    <button class="go" id="go">Upload &amp; update report</button>
+    <div class="msg" id="msg"></div>
+  </div>
+
+  <div class="card" id="progCard" style="display:none">
+    <h2>Progress</h2>
+    <ul class="steps" id="steps"></ul>
+  </div>
+
+  <div class="card">
+    <details id="setup">
+      <summary>Settings (one time on this device)</summary>
+      <label for="repo">Private app repository</label>
+      <input type="text" id="repo" placeholder="username/lt-sop-app">
+      <label for="tok">GitHub token (Contents + Actions: read and write on that repo)</label>
+      <input type="password" id="tok" placeholder="github_pat_...">
+      <p class="note">Saved only in this browser. Use the upload page only on your own phone or PC.
+        The token lets this page put the files in your <b>private</b> repository and start the report build.
+        Nothing is uploaded to the public website except the encrypted report.</p>
+      <button class="go" id="saveSet" style="background:#4a5672">Save settings</button>
+    </details>
+  </div>
+</main>
+<script>
+const DEFAULT_REPO = "cfcpiploddiv/lt-sop-app".startsWith("__") ? "" : "cfcpiploddiv/lt-sop-app";
+const WF = "build-from-upload.yml";
+const $ = s => document.querySelector(s);
+const LS = {get:k=>{try{return localStorage.getItem(k)||""}catch(e){return ""}}, set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+
+$("#repo").value = LS.get("ltsop_repo") || DEFAULT_REPO;
+$("#tok").value = LS.get("ltsop_token");
+if (!$("#repo").value || !$("#tok").value) $("#setup").open = true;
+const d = new Date(); $("#date").value = new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+$("#saveSet").onclick = () => { LS.set("ltsop_repo", $("#repo").value.trim()); LS.set("ltsop_token", $("#tok").value.trim()); msg("Settings saved on this device.", true); $("#setup").open=false; };
+
+for (const [box,inp] of [["#dOut","#fOut"],["#dMi","#fMi"]]){
+  $(box).onclick = () => $(inp).click();
+  $(inp).onchange = () => { const f=$(inp).files[0]; if(!f) return; $(box).classList.add("ok");
+    $(box).querySelector("small").textContent = `${f.name} · ${(f.size/1e6).toFixed(1)} MB`; };
+}
+function msg(t, ok){ const m=$("#msg"); m.textContent=t; m.className="msg "+(ok?"ok":"bad"); }
+
+// ---------- progress list ----------
+const STEPS = [["read","Reading output.csv"],["mi","Shrinking MI.csv to SR No + Installation Date"],["up","Uploading to private repository"],
+               ["run","Building report on GitHub"],["pub","Publishing encrypted report"]];
+function initSteps(hasMi){
+  $("#progCard").style.display="block";
+  $("#steps").innerHTML = STEPS.filter(s=>hasMi||s[0]!=="mi").map(s=>`<li id="s_${s[0]}">${s[1]}<small></small></li>`).join("");
+}
+function step(id, state, note){ const li=$("#s_"+id); if(!li) return; li.className=state; if(note!==undefined) li.querySelector("small").innerHTML=note; }
+
+// ---------- helpers ----------
+async function gzip(blob){ return new Uint8Array(await new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer()); }
+function b64(u8){ let s=""; for(let i=0;i<u8.length;i+=0x8000) s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000)); return btoa(s); }
+const q = v => /[",\n\r]/.test(v) ? `"${v.replace(/"/g,'""')}"` : v;
+
+// MI.csv -> "SR No,Installation Date" (first match per SR, like VLOOKUP). Streams the file: 256 MB is fine.
+async function shrinkMI(file, onProg){
+  const reader = file.stream().getReader(), dec = new TextDecoder("utf-8");
+  let state=0, col=0, cur="", header=[], iSr=-1, iIn=-1, sr="", inst="", isHead=true, read=0;
+  const seen=new Set(), out=["SR No,Installation Date"];
+  const endField = () => {
+    if (isHead) header.push(cur.replace(/^﻿/,"").trim());
+    else if (col===iSr) sr=cur; else if (col===iIn) inst=cur;
+    cur=""; col++;
+  };
+  const endRow = () => {
+    endField();
+    if (isHead){ isHead=false; const h=header.map(x=>x.toLowerCase());
+      iSr=h.indexOf("sr no"); iIn=h.indexOf("installation date");
+      if (iSr<0||iIn<0) throw new Error("MI.csv: columns 'SR No' / 'Installation Date' not found"); }
+    else { const k=sr.trim().replace(/\.0$/,""); if (k && !seen.has(k)){ seen.add(k); out.push(q(k)+","+q(inst.trim())); } }
+    col=0; sr=""; inst="";
+  };
+  for(;;){
+    const {done, value} = await reader.read();
+    const t = done ? dec.decode() : dec.decode(value, {stream:true});
+    if (value) { read += value.length; onProg(read/file.size); }
+    const keep = c => isHead || col===iSr || col===iIn;   // only build the 2 columns we need
+    for (let i=0;i<t.length;i++){
+      const c=t.charCodeAt(i);
+      if (state===1){ if (c===34) state=2; else if (keep()) cur+=t[i]; continue; }       // inside quotes
+      if (state===2){ if (c===34){ if(keep()) cur+='"'; state=1; continue; } state=0; } // "" or end of quote
+      if (c===44) endField();                       // ,
+      else if (c===10) endRow();                    // \n
+      else if (c===13) {}                           // \r
+      else if (c===34 && cur==="") state=1;         // opening quote
+      else if (keep()) cur+=t[i];
+    }
+    if (done) break;
+    await new Promise(r=>setTimeout(r));            // keep the page responsive
+  }
+  if (cur!=="" || col>0) endRow();
+  return {csv: out.join("\n")+"\n", count: seen.size};
+}
+
+// ---------- GitHub API ----------
+async function gh(method, path, body){
+  const r = await fetch("https://api.github.com"+path, {method, headers:{
+      "Authorization":"Bearer "+LS.get("ltsop_token"), "Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28",
+      ...(body?{"Content-Type":"application/json"}:{})}, body: body?JSON.stringify(body):undefined});
+  if (!r.ok && r.status!==204){
+    let t=""; try{ t=(await r.json()).message }catch(e){}
+    const err = new Error(`GitHub ${r.status}: ${t||r.statusText}`); err.status=r.status; throw err;
+  }
+  return r.status===204 ? null : r.json();
+}
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+
+$("#go").onclick = async () => {
+  const repo = LS.get("ltsop_repo"), tok = LS.get("ltsop_token");
+  const fo = $("#fOut").files[0], fm = $("#fMi").files[0], date = $("#date").value;
+  if (!repo || !tok){ $("#setup").open=true; return msg("Fill in the settings below first (repository and token).", false); }
+  if (!fo) return msg("Choose DGVCL_output.csv.", false);
+  $("#go").disabled = true; $("#msg").className="msg"; initSteps(!!fm);
+  let cur = "read";
+  try {
+    // 1. output.csv: check it is the right file, gzip
+    step("read","run");
+    const head = await fo.slice(0, 4000).text();
+    if (!/Sr Number/i.test(head) || !/Current Status/i.test(head)) throw new Error("This does not look like DGVCL_output.csv (no 'Sr Number' / 'Current Status' columns).");
+    const outGz = await gzip(fo);
+    step("read","done", `${(fo.size/1e6).toFixed(1)} MB → ${(outGz.length/1e6).toFixed(1)} MB compressed`);
+    // 2. MI.csv: shrink + gzip
+    let miGz = null;
+    if (fm){ cur="mi"; step("mi","run","0%");
+      const t0=performance.now();
+      const {csv, count} = await shrinkMI(fm, p => step("mi","run", Math.round(p*100)+"%"));
+      miGz = await gzip(new Blob([csv]));
+      step("mi","done", `${(fm.size/1e6).toFixed(0)} MB → ${(miGz.length/1e6).toFixed(1)} MB · ${count.toLocaleString()} SR numbers · ${((performance.now()-t0)/1000).toFixed(0)} s`);
+    }
+    // 3. upload: one fresh commit on branch "uploads" (no history kept)
+    cur="up"; step("up","run");
+    const info = await gh("GET", `/repos/${repo}`);
+    if (!info.private && !confirm(`${repo} is PUBLIC. Raw data must only go to a PRIVATE repository. Continue anyway?`)) throw new Error("Stopped: repository is public.");
+    const files = [["upload/output.csv.gz", outGz]];
+    if (miGz) files.push(["upload/MI.csv.gz", miGz]);
+    files.push(["upload/meta.json", new TextEncoder().encode(JSON.stringify({date, output:fo.name, mi:fm?fm.name:null, at:new Date().toISOString()}))]);
+    const tree = [];
+    for (const [path, bytes] of files){
+      const b = await gh("POST", `/repos/${repo}/git/blobs`, {content:b64(bytes), encoding:"base64"});
+      tree.push({path, mode:"100644", type:"blob", sha:b.sha});
+    }
+    const t = await gh("POST", `/repos/${repo}/git/trees`, {tree});
+    const c = await gh("POST", `/repos/${repo}/git/commits`, {message:`Upload ${date}`, tree:t.sha, parents:[]});
+    try { await gh("PATCH", `/repos/${repo}/git/refs/heads/uploads`, {sha:c.sha, force:true}); }
+    catch(e){ if (e.status===422||e.status===404) await gh("POST", `/repos/${repo}/git/refs`, {ref:"refs/heads/uploads", sha:c.sha}); else throw e; }
+    step("up","done", `${files.length} files`);
+    // 4. start the build
+    cur="run"; step("run","run","starting…");
+    const t0 = Date.now() - 30000;
+    await gh("POST", `/repos/${repo}/actions/workflows/${WF}/dispatches`, {ref:info.default_branch, inputs:{date, source:"upload"}});
+    let run=null;
+    for (let i=0;i<180;i++){                       // up to ~15 min
+      await sleep(5000);
+      const rs = await gh("GET", `/repos/${repo}/actions/workflows/${WF}/runs?event=workflow_dispatch&per_page=5`);
+      run = (rs.workflow_runs||[]).find(x=>new Date(x.created_at).getTime()>=t0) || run;
+      if (!run){ step("run","run","waiting for GitHub to start…"); continue; }
+      const link = `<a href="${run.html_url}" target="_blank" rel="noopener">details</a>`;
+      if (run.status!=="completed"){ step("run","run", `${run.status.replace("_"," ")}… (${Math.round((Date.now()-new Date(run.created_at))/1000)} s) · ${link}`); continue; }
+      if (run.conclusion!=="success"){ cur="run"; throw Object.assign(new Error(`Build ${run.conclusion}. Open "details" to see why.`), {html:link}); }
+      step("run","done", link); break;
+    }
+    if (!run || run.status!=="completed") throw new Error("Build is taking long. Check the Actions tab later.");
+    cur="pub"; step("pub","done", "GitHub Pages refreshes in about 1 minute");
+    msg("Done. The report is updated. Open it in ~1 minute (refresh the page).", true);
+  } catch(e){
+    step(cur, "err", (e.html? e.html+" · " : "") + (e.message||e));
+    let hint = e.message||String(e);
+    if (e.status===401) hint = "Token is wrong or expired. Make a new one and update Settings.";
+    if (e.status===403) hint = "Token lacks permission. It needs Contents AND Actions: Read and write on "+repo+".";
+    if (e.status===404) hint = "Repository or workflow not found. Check the repository name, and that the token covers it.";
+    msg(hint, false);
+  } finally { $("#go").disabled = false; }
+};
+</script>
+</body>
+</html>
