@@ -1,0 +1,47 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>DGVCL LT SoP Pendency</title>
+<style>body{margin:0;font:15px "Segoe UI",system-ui,Arial;background:#f5f7fb;color:#14213d;display:flex;min-height:100vh;align-items:center;justify-content:center}
+.b{background:#fff;border:1px solid #dfe4ee;border-radius:12px;padding:26px 24px;width:min(380px,92vw)}h1{font-size:18px;margin:0 0 4px}p{color:#7c869c;font-size:13px;margin:0 0 16px}
+input[type=password]{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #dfe4ee;border-radius:8px}
+button{width:100%;margin-top:12px;font:inherit;padding:10px;border:0;border-radius:8px;background:#1f3a5f;color:#fff;cursor:pointer}
+label{font-size:13px;display:flex;gap:6px;align-items:center;margin-top:10px;color:#4a5672}.e{color:#c0392b;font-size:13px;min-height:18px;margin-top:8px}</style></head>
+<body><form class="b" id="f"><h1>DGVCL · LT SoP Pendency</h1><p>Report of 21-12-2026</p>
+<input type="password" id="pw" placeholder="Password or DAR code" autofocus>
+<label><input type="checkbox" id="rem" checked> Remember on this device</label>
+<button>Open report</button><div class="e" id="e"></div></form>
+<script>
+const SALT="fINWb1cQ9duqXTjYl9yGZg==", ITER=200000, BASE="", KEY="ltsop_key_"+SALT;
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
+const norm=s=>s.trim().split(/\s+/).join(" ").toUpperCase();
+async function derive(pw){const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",salt:b64(SALT),iterations:ITER,hash:"SHA-256"},k,256));}
+async function dec(raw,buf){const k=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["decrypt"]);
+  return new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv:buf.slice(0,12)},k,buf.slice(12)));}
+async function gunzip(u8){return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());}
+async function fileFor(raw){const id=hex(await crypto.subtle.digest("SHA-256",new Uint8Array([...raw,...new TextEncoder().encode("ltsop-id")]))).slice(0,24);
+  const r=await fetch(BASE+"p/"+id+".enc",{cache:"no-store"});return r.ok?new Uint8Array(await r.arrayBuffer()):null;}
+async function open(raw,buf){
+  const html=new TextDecoder().decode(await gunzip(await dec(raw,buf)));
+  window.SOP_FETCH=async(path,name)=>{const r=await fetch(BASE+path+".enc");if(!r.ok){alert("Not available for this login");return;}
+    const d=await dec(raw,new Uint8Array(await r.arrayBuffer()));const a=document.createElement("a");
+    a.href=URL.createObjectURL(new Blob([d]));a.download=name;document.body.appendChild(a);a.click();a.remove();};
+  window.SOP_GET=async path=>{const r=await fetch(BASE+path+".enc",{cache:"no-store"});if(!r.ok)throw new Error("not available for this login");
+    return await dec(raw,new Uint8Array(await r.arrayBuffer()));};
+  window.SOP_LOGOUT=()=>{try{localStorage.removeItem(KEY);}catch(_){}location.reload();};
+  if(document.readyState!=="complete")await new Promise(r=>window.addEventListener("load",r,{once:true}));
+  document.querySelectorAll("style,link[rel=stylesheet]").forEach(e=>e.remove());
+  document.open();document.write(html);document.close();}
+(async()=>{let s;try{s=localStorage.getItem(KEY);}catch(_){}
+  if(s){try{const raw=b64(s),buf=await fileFor(raw);if(buf){await open(raw,buf);return;}}catch(e){}
+    try{localStorage.removeItem(KEY);}catch(_){}}})();
+document.getElementById("f").onsubmit=async e=>{e.preventDefault();const el=document.getElementById("e");el.textContent="Opening…";
+  const pw=document.getElementById("pw").value, rem=document.getElementById("rem").checked;
+  try{let raw=await derive(pw),buf=await fileFor(raw);
+    if(!buf&&norm(pw)!==pw){raw=await derive(norm(pw));buf=await fileFor(raw);}
+    if(!buf){el.textContent="Wrong password / DAR code";return;}
+    if(rem){try{localStorage.setItem(KEY,btoa(String.fromCharCode(...raw)));}catch(_){}}
+    await open(raw,buf);}
+  catch(x){el.textContent="Could not open: "+(x.message||x);}};
+</script></body></html>
